@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { createGzip } from 'node:zlib';
 import { pipeline as pipelineAsync } from 'node:stream/promises';
 
@@ -20,6 +21,10 @@ const SCAN_HOMES = process.env.SESSION_MANAGER_HOMES
 // Which OS user to run resumed sessions as.
 // Override via SESSION_MANAGER_USER env var.
 const DEFAULT_USER = process.env.SESSION_MANAGER_USER || os.userInfo().username;
+
+export function shouldIncludeSessionForUser(info, targetUser = DEFAULT_USER) {
+  return Boolean(info && info.user === targetUser);
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -184,6 +189,7 @@ function handleListSessions(res) {
   for (const pid of pids) {
     const info = getProcInfo(pid);
     if (!info) continue;
+    if (!shouldIncludeSessionForUser(info)) continue;
 
     const sessionInfo = sessions[String(pid)] || null;
 
@@ -254,7 +260,8 @@ function handleContext(pid, res) {
 function handleKill(pid, res) {
   // Verify the PID belongs to a known Claude process before signaling
   const claudePids = findClaudePids();
-  if (!claudePids.includes(pid)) {
+  const info = claudePids.includes(pid) ? getProcInfo(pid) : null;
+  if (!shouldIncludeSessionForUser(info)) {
     res.writeHead(403);
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ ok: false, error: 'PID is not a managed Claude session' }));
@@ -437,9 +444,11 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ error: 'Not found' }));
 });
 
-server.listen(0, '127.0.0.1', () => {
-  const addr = server.address();
-  if (addr && typeof addr !== 'string') {
-    console.log(JSON.stringify({ ready: true, port: addr.port }));
-  }
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  server.listen(0, '127.0.0.1', () => {
+    const addr = server.address();
+    if (addr && typeof addr !== 'string') {
+      console.log(JSON.stringify({ ready: true, port: addr.port }));
+    }
+  });
+}
