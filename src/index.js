@@ -87,6 +87,11 @@ function toast(msg, duration = 3500) {
 
 // ── Main plugin ────────────────────────────────────────────────────────
 
+// Set by mount() so unmount() can stop the auto-refresh timer, which
+// otherwise keeps firing and re-rendering into a container the host has
+// already handed to another plugin.
+let activeStopAuto = null;
+
 export function mount(container, api) {
   let sessions = [];
   let loading = false;
@@ -356,9 +361,11 @@ export function mount(container, api) {
   render();
   fetchSessions();
   if (autoRefresh) startAuto();
+  activeStopAuto = stopAuto;
 }
 
 export function unmount(container) {
+  if (activeStopAuto) { activeStopAuto(); activeStopAuto = null; }
   container.innerHTML = '';
   const styles = document.getElementById('sm-styles');
   if (styles) styles.remove();
